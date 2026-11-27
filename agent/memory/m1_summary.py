@@ -1,17 +1,22 @@
 """M1: Summary memory (rolling summary, rewritten after every turn).
 
 Design (documented in MEMORY.md):
-  - After each turn the backbone model rewrites a short bullet summary of what the USER has
-    said. Input to the rewrite = old summary + new user message only. The assistant's answer
-    and the retrieved documents are never summarised (no tool/search output in memory, and
-    no drift from the model's own mistakes).
+  - After each turn the BASE model (adapter switched off) rewrites a short bullet summary of
+    what the USER has said. Input to the rewrite = old summary + new user message only. The
+    assistant's answer and the retrieved documents are never summarised (no tool/search
+    output in memory, and no drift from the model's own mistakes).
   - Corrections replace the old fact; the old version is dropped.
-  - Sections the assistant already cited are kept OUTSIDE the LLM summary, as a list built
-    from Answer.citations, so the model cannot corrupt or invent them.
-  - The summary is hard-capped at MAX_SUMMARY_TOKENS (override with env QA_M1_MAX_TOKENS
-    for the Step 5 memory experiment) and trimmed to the harness budget when read.
-  - If the model call fails or returns something unusable (empty, JSON), the new user
-    message is appended to the old summary so no information is lost.
+  - Code guards drop summary lines the user did not say (recorded questions, section
+    numbers the user never gave).
+  - The same call also writes one "SEARCH:" line of plain legal terms. It is used only as
+    the retrieval hint (to bridge the gap between everyday words and statute wording) and is
+    never shown to the model.
+  - Sections the assistant already cited are kept OUTSIDE the LLM summary, from
+    Answer.citations, so the model cannot corrupt or invent them.
+  - The summary is hard-capped at max_tokens (env QA_M1_MAX_TOKENS overrides it for the
+    Step 5 memory experiment) and trimmed to the harness budget when read.
+  - If the model call fails or returns something unusable, the new user message is appended
+    to the old summary so no information is lost.
 """
 from __future__ import annotations
 
@@ -26,13 +31,24 @@ SUMMARY_SYSTEM = """You keep a short running summary of what the USER has told a
 You are given the CURRENT SUMMARY and the user's NEW MESSAGE. Write the UPDATED SUMMARY.
 
 Rules:
-1. Output only a bullet list, one fact per line, each line starting with "- ". No introduction, no headings.
+1. Output a bullet list, one fact per line, each line starting with "- ". No introduction, no headings. After the bullets, add ONE last line starting with "SEARCH:" (see rule 8).
 2. Keep every fact the user stated that could matter legally: who did what to whom, relationships, exact dates, exact amounts, places, the kind of dispute or offence, any section, Act or case the user named (exact numbers and names), what the user has already done (for example filed an FIR or sent a notice), and any request about answer style or format.
 3. If the new message corrects or contradicts an earlier fact, REPLACE the old fact with the corrected one. Do not keep the old version.
-4. Never add legal advice, conclusions, guesses, or section numbers that the user did not state. Record only what the user said.
-5. A question is not a fact. Do not record the question itself, but if it names a section, Act or topic, record that.
+4. In the bullets, record ONLY what the user said. Never add legal advice, conclusions, inferences or section numbers the user did not state. For example, never write that no offence occurred, that something was voluntary, or that a law applies.
+5. Never record the user's questions or requests (no lines like "The user asks..."). If a question names a section, Act or case, record only that name.
 6. If the new message adds nothing new, return the current summary unchanged.
-7. Keep the whole summary under {max_words} words. If it is too long, shorten the wording and merge minor details, but never drop dates, amounts, names or the main dispute."""
+7. Keep the bullets under {max_words} words. If too long, shorten the wording and merge minor details, but never drop dates, amounts, names or the main dispute.
+8. The SEARCH line has 3 to 6 plain legal words that a statute or judgment would use for the conduct the user describes (for example: theft moveable property dishonestly). These words are only used to look up law texts. Base them on the corrected facts, and update them if the facts change.
+
+Example of a correction.
+CURRENT SUMMARY:
+- Bilal stole Rs. 350,000 from the user's house on 10 September 2026.
+SEARCH: theft moveable property dishonestly
+NEW MESSAGE: Sorry, I handed him the money myself so he could buy a car for me, and he spent it on himself.
+UPDATED SUMMARY:
+- On 10 September 2026 the user handed Bilal Rs. 350,000 to buy a car for the user.
+- Bilal spent the money on himself.
+SEARCH: criminal breach of trust entrusted property dishonestly misappropriates"""
 
 SUMMARY_USER = """CURRENT SUMMARY:
 {summary}
@@ -53,6 +69,8 @@ class SummaryMemory(Memory):
         self.max_tokens = max_summary_tokens or (int(env) if env else DEFAULT_MAX_TOKENS)
         self.summary: dict[str, str] = {}
         self.cited: dict[str, list[str]] = {}
+        self.user_text: dict[str, str] = {}     # everything the user has said (for the guard)
+        self.search: dict[str, str] = {}        # legal search terms (retrieval hint only)
         # cost of the summary-writing calls (not part of the per-turn tokens the harness logs)
         self.write_tokens_in = 0
         self.write_tokens_out = 0
@@ -66,9 +84,9 @@ class SummaryMemory(Memory):
         return max(1, len(text) // 4)
 
     def _trim(self, lines: list[str], budget: int) -> list[str]:
-        """Drop lines from the end until the text fits (oldest facts are kept)."""
+        """Last resort if the model ignores the length rule: drop lines from the end."""
         lines = list(lines)
-        while lines and self._count("\n".join(lines)) > budget:
+        while len(lines) > 1 and self._count("\n".join(lines)) > budget:
             lines.pop()
         return lines
 
@@ -80,13 +98,27 @@ class SummaryMemory(Memory):
         lines = []
         for ln in raw.splitlines():
             ln = ln.strip()
-            if not ln or ln.lower().startswith(("updated summary", "summary")):
+            if not ln or ln.lower().startswith(("updated summary", "summary", "search:")):
                 continue
             ln = ln.lstrip("*•").strip()
             if not ln.startswith("-"):
                 ln = "- " + ln
             lines.append(ln)
         return lines
+
+    @staticmethod
+    def _guard(lines: list[str], user_text: str) -> list[str]:
+        """Drop lines the user did not say: recorded questions, and section numbers the user never gave."""
+        seen = set(re.findall(r"\d+[A-Za-z]?", user_text))
+        keep = []
+        for ln in lines:
+            if re.match(r"-\s*(the )?user\s+(asks?|asked|wants?|is asking|requests?|would like)", ln, flags=re.I):
+                continue
+            nums = re.findall(r"(?:sections?|sec\.|s\.)\s*(\d+[A-Za-z]?)", ln, flags=re.I)
+            if any(n not in seen for n in nums):
+                continue
+            keep.append(ln)
+        return keep
 
     def _generate(self, messages):
         """Summaries are always written by the BASE model (adapter off), so the fine-tuned
@@ -101,6 +133,8 @@ class SummaryMemory(Memory):
     def reset(self, session_id):
         self.summary[session_id] = ""
         self.cited[session_id] = []
+        self.user_text[session_id] = ""
+        self.search[session_id] = ""
 
     def read(self, session_id, query, budget_tokens, count_tokens) -> MemoryRead:
         summary = self.summary.get(session_id, "")
@@ -117,14 +151,16 @@ class SummaryMemory(Memory):
                 break
             keep.append(ln)
         text = "\n".join(keep + extra)
-        # retrieval hint: the user facts as plain words, so the retriever can find the topic
-        hint = " ".join(re.sub(r"^-\s*", "", ln) for ln in keep)
+        hint = self.search.get(session_id, "")      # legal search terms; never shown to the model
         return MemoryRead(text=text, doc_ids=list(cited), items=[{"line": ln} for ln in keep + extra],
                           retrieval_hint=hint)
 
     def write(self, session_id, turn, user_msg, answer, state):
         old = self.summary.get(session_id, "")
-        # sections the assistant cited (built from the structured answer, not from the model's prose)
+        old_search = self.search.get(session_id, "")
+        self.user_text[session_id] = self.user_text.get(session_id, "") + " " + user_msg
+
+        # sections the assistant cited (from the structured answer, not from the model's prose)
         cited = self.cited.setdefault(session_id, [])
         for c in getattr(answer, "citations", []) or []:
             if c not in cited:
@@ -132,9 +168,10 @@ class SummaryMemory(Memory):
         del cited[:-8]
 
         max_words = max(40, int(self.max_tokens * 0.6))
+        current = (old or "(empty)") + (f"\nSEARCH: {old_search}" if old_search else "")
         messages = [
             {"role": "system", "content": SUMMARY_SYSTEM.format(max_words=max_words)},
-            {"role": "user", "content": SUMMARY_USER.format(summary=old or "(empty)", msg=user_msg.strip())},
+            {"role": "user", "content": SUMMARY_USER.format(summary=current, msg=user_msg.strip())},
         ]
         lines, used_fallback = [], False
         try:
@@ -142,7 +179,11 @@ class SummaryMemory(Memory):
             self.write_tokens_in += tin
             self.write_tokens_out += tout
             self.write_calls += 1
-            lines = self._clean(raw)
+            m = re.search(r"^\s*SEARCH:\s*(.+)$", raw, flags=re.M | re.I)
+            if m:
+                self.search[session_id] = m.group(1).strip()[:150]
+                raw = raw[:m.start()] + raw[m.end():]
+            lines = self._guard(self._clean(raw), self.user_text[session_id])
         except Exception:
             lines = []
         if lines:
@@ -153,4 +194,5 @@ class SummaryMemory(Memory):
             lines = [ln for ln in old.splitlines() if ln.strip()] + ["- " + user_msg.strip()[:300]]
         self.summary[session_id] = "\n".join(lines)
         return [{"turn": turn, "stored": "summary", "fallback": used_fallback,
-                 "summary_tokens": self._count(self.summary[session_id]), "summary": self.summary[session_id]}]
+                 "summary_tokens": self._count(self.summary[session_id]),
+                 "summary": self.summary[session_id], "search": self.search.get(session_id, "")}]
