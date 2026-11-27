@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/
+
+# Environment and secrets
+.env
+*.key
+
+# Training and model files
+adapters/
+*.safetensors
+*.bin
+data_sft*.jsonl
+*.dpo_seed.jsonl
+
+# Generated files and outputs
+traces/
+submission/
+outputs/
+
+# Scratch files from Step 1
+dump_candidates.py
+review_dump.py
+review_dump.txt
+candidates.txt
+part1.txt
+part2.txt
+ids.txt
+to_review_G25.jsonl
+G31_review.csv
+
+# Report build files
+report/*.aux
+report/*.log
+report/*.out
