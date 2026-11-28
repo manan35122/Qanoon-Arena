@@ -41,17 +41,17 @@ Rules:
 5. Never record the user's questions or requests (no lines like "The user asks..."). If a question names a section, Act or case, record only that name.
 6. If the new message adds nothing new, return the current summary unchanged.
 7. Keep the bullets under {max_words} words. If too long, shorten the wording and merge minor details, but never drop dates, amounts, names or the main dispute.
-8. The SEARCH line has 3 to 6 plain legal words that a statute or judgment would use for the conduct the user describes (for example: theft moveable property dishonestly). These words are only used to look up law texts. Base them on the corrected facts, and update them if the facts change.
+8. The SEARCH line is only the name of the offence or legal wrong that the facts describe, in 1 to 4 plain words, as a statute would name it (for example: theft; criminal breach of trust; cheating). Nothing else: no facts, no dates, no words about evidence or the state of the dispute. Update it if the facts change.
 
 Example of a correction.
 CURRENT SUMMARY:
 - Bilal stole Rs. 350,000 from the user's house on 10 September 2026.
-SEARCH: theft moveable property dishonestly
+SEARCH: theft
 NEW MESSAGE: Sorry, I handed him the money myself so he could buy a car for me, and he spent it on himself.
 UPDATED SUMMARY:
 - On 10 September 2026 the user handed Bilal Rs. 350,000 to buy a car for the user.
 - Bilal spent the money on himself.
-SEARCH: criminal breach of trust entrusted property dishonestly misappropriates"""
+SEARCH: criminal breach of trust"""
 
 SUMMARY_USER = """CURRENT SUMMARY:
 {summary}
@@ -199,7 +199,7 @@ class SummaryMemory(Memory):
             self.write_calls += 1
             m = re.search(r"^\s*SEARCH:\s*(.+)$", raw, flags=re.M | re.I)
             if m:
-                self.search[session_id] = m.group(1).strip()[:150]
+                self.search[session_id] = " ".join(m.group(1).split()[:4])
                 raw = raw[:m.start()] + raw[m.end():]
             lines = self._guard(self._clean(raw), self.user_text[session_id])
         except Exception:
