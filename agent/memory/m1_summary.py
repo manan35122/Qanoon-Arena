@@ -5,9 +5,12 @@ Design (documented in MEMORY.md):
     what the USER has said. Input to the rewrite = old summary + new user message only. The
     assistant's answer and the retrieved documents are never summarised (no tool/search
     output in memory, and no drift from the model's own mistakes).
+  - Messages that are only a question add no facts, so the rewrite is skipped for them
+    (this stops the model from inventing "facts" while answering). A question that names a
+    section ("What does section 302 say?") is still processed.
   - Corrections replace the old fact; the old version is dropped.
-  - Code guards drop summary lines the user did not say (recorded questions, section
-    numbers the user never gave).
+  - Code guards drop summary lines the user did not say (recorded questions, meta notes,
+    section numbers the user never gave).
   - The same call also writes one "SEARCH:" line of plain legal terms. It is used only as
     the retrieval hint (to bridge the gap between everyday words and statute wording) and is
     never shown to the model.
@@ -31,7 +34,7 @@ SUMMARY_SYSTEM = """You keep a short running summary of what the USER has told a
 You are given the CURRENT SUMMARY and the user's NEW MESSAGE. Write the UPDATED SUMMARY.
 
 Rules:
-1. Output a bullet list, one fact per line, each line starting with "- ". No introduction, no headings. After the bullets, add ONE last line starting with "SEARCH:" (see rule 8).
+1. Output a bullet list, one fact per line, each line starting with "- ". No introduction, no headings, no notes in brackets. After the bullets, add ONE last line starting with "SEARCH:" (see rule 8).
 2. Keep every fact the user stated that could matter legally: who did what to whom, relationships, exact dates, exact amounts, places, the kind of dispute or offence, any section, Act or case the user named (exact numbers and names), what the user has already done (for example filed an FIR or sent a notice), and any request about answer style or format.
 3. If the new message corrects or contradicts an earlier fact, REPLACE the old fact with the corrected one. Do not keep the old version.
 4. In the bullets, record ONLY what the user said. Never add legal advice, conclusions, inferences or section numbers the user did not state. For example, never write that no offence occurred, that something was voluntary, or that a law applies.
@@ -76,6 +79,7 @@ class SummaryMemory(Memory):
         self.write_tokens_out = 0
         self.write_calls = 0
         self.fallbacks = 0
+        self.skipped = 0                         # question-only turns where no rewrite was made
 
     # ------------------------------------------------------------ helpers
     def _count(self, text: str) -> int:
@@ -108,10 +112,13 @@ class SummaryMemory(Memory):
 
     @staticmethod
     def _guard(lines: list[str], user_text: str) -> list[str]:
-        """Drop lines the user did not say: recorded questions, and section numbers the user never gave."""
+        """Drop lines the user did not say: meta notes, recorded questions, and section
+        numbers the user never gave."""
         seen = set(re.findall(r"\d+[A-Za-z]?", user_text))
         keep = []
         for ln in lines:
+            if re.match(r"-\s*\(", ln) or re.search(r"\b(note:|the user'?s? question|request for)", ln, flags=re.I):
+                continue
             if re.match(r"-\s*(the )?user\s+(asks?|asked|wants?|is asking|requests?|would like)", ln, flags=re.I):
                 continue
             nums = re.findall(r"(?:sections?|sec\.|s\.)\s*(\d+[A-Za-z]?)", ln, flags=re.I)
@@ -166,6 +173,17 @@ class SummaryMemory(Memory):
             if c not in cited:
                 cited.append(c)
         del cited[:-8]
+
+        # a pure question adds no facts: skip the rewrite so the model cannot invent any
+        has_ref = re.search(r"\b(section|sec\.|s\.)\s*\d", user_msg, flags=re.I)
+        if not has_ref:
+            facts = [s for s in re.split(r"(?<=[.!?])\s+", user_msg.strip()) if s and not s.endswith("?")]
+            if not facts:
+                self.skipped += 1
+                return [{"turn": turn, "stored": "skipped (question only)", "fallback": False,
+                         "summary_tokens": self._count(old), "summary": old,
+                         "search": old_search}]
+            user_msg = " ".join(facts)
 
         max_words = max(40, int(self.max_tokens * 0.6))
         current = (old or "(empty)") + (f"\nSEARCH: {old_search}" if old_search else "")
