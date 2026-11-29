@@ -35,3 +35,8 @@ G31_review.csv
 report/*.aux
 report/*.log
 report/*.out
+check_hashes.py
+make_errors_draft.py
+show_turn.py
+errors_draft.csv
+secret_test_questions.jsonl

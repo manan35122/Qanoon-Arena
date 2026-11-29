@@ -1,0 +1,31 @@
+{
+  "run_id": "G31_M0+A0_dev_s2026_20261129-095334",
+  "group_id": "G31",
+  "config": "M0+A0",
+  "memory": "M0",
+  "adapter": "A0",
+  "seed": 2026,
+  "split": "dev",
+  "config_hash": "f1c935f7080e",
+  "adapter_hash": "none",
+  "backend": "hf",
+  "prompt_hash": "20043fdea53f",
+  "corpus_hash": "6e449a2a1669",
+  "n_sessions": 100,
+  "wall_clock_s": 2486.2,
+  "python": "3.13.16",
+  "summary": {
+    "score": 63.07,
+    "accuracy": 0.66,
+    "citation_f1": 0.5375,
+    "abstain_f1": 0.623,
+    "memory_recall": 0.325,
+    "efficiency": 1.0,
+    "tokens_per_turn": 1698.4,
+    "latency_p50_ms": 6848,
+    "latency_p95_ms": 16658,
+    "ungrounded_rate": 0.06,
+    "n_turns": 100
+  },
+  "warning": ""
+}
