@@ -40,3 +40,5 @@ make_errors_draft.py
 show_turn.py
 errors_draft.csv
 secret_test_questions.jsonl
+
+scratch_test_m1.py
