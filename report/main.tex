@@ -1,0 +1,246 @@
+% =====================================================================
+% QanoonArena - AI-4016 Assignment 3 - Step 6 paper section, group G31
+% Compile:  pdflatex section.tex   (run twice)
+% =====================================================================
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}          % Times
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem}
+
+% ---- fill these in ---------------------------------------------------
+\newcommand{\groupid}{G31}
+\newcommand{\memtype}{M1 (rolling summary memory)}
+\newcommand{\traintype}{A1 (QLoRA SFT)}
+\newcommand{\members}{Abdulmanan 22i-2391}
+% ----------------------------------------------------------------------
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+
+\setlist{itemsep=1pt,topsep=2pt}
+\setlength{\parskip}{2pt}
+
+\title{QanoonArena: \memtype{} with \traintype{}\\[2pt]\large Group \groupid{}}
+\author{\members}
+\date{AI-4016 Agentic AI, Fall 2026, FAST-NUCES Islamabad}
+
+\begin{document}
+\maketitle
+
+\section{Method}
+\label{sec:\groupid-method}
+
+\subsection{Memory}
+M1 keeps, per conversation: (i) a bulleted summary of what the \emph{user} said, rewritten after every turn
+by the base model with the LoRA adapter off (so M1+A0 and M1+A1 share one summary writer); (ii) a search
+line of one to four words naming the offence (e.g.\ ``theft''), used only as \texttt{retrieval\_hint} and
+never shown to the model; (iii) up to eight ids the assistant cited, taken from the structured answer.
+
+\emph{Write policy.} The rewrite sees only the old summary and the new user message; assistant answers,
+retrieved text, legal conclusions and the user's questions are never written. A question-only message skips
+the rewrite. Code guards drop lines like ``The user asks\ldots'' and section numbers the user never gave.
+A correction replaces the old fact (prompt rule plus a worked example) and the search line is regenerated.
+If the model returns empty text or JSON, the raw user message is appended (never needed in the six M1 dev runs).
+
+\emph{Read policy.} The prompt gets the bullets in order plus one line of cited ids; if over
+\texttt{memory\_budget\_tokens} the newest bullets are dropped first. The 200-token cap never bound (summaries:
+median 37, maximum 84 tokens). The hint is the search line only, because BM25 matches words and ``took my
+phone'' does not match ``Whoever commits theft''.
+
+\subsection{Training}
+We built 1,851 SFT examples with \texttt{harness.build\_sft\_data} from the train split (leakage check: no
+overlap). QLoRA (4-bit nf4) on Qwen3-4B-Instruct-2507: r$=$16, $\alpha=$32, dropout 0.05 on all attention and
+MLP projections, 2 epochs (464 steps), learning rate $2\times10^{-4}$ (cosine), effective batch 8, maximum
+length 2048, completion-only loss, seed 13, all as in \texttt{config.yaml}. Training took 251.5 minutes on a
+Tesla T4 (4.19 GPU-hours); loss fell from 0.69 to 0.14. Adapter hash \texttt{3d8610c656}; link:
+https://drive.google.com/drive/folders/1PJxNvNp9VwmX581ovFEABp7hYq0yzEua.
+
+\subsection{Citation monitor}
+\texttt{cite\_check} only flags \emph{ungrounded} (id neither retrieved nor in memory) and \emph{not\_in\_corpus}
+(id does not exist) citations; it never edits the answer, so all versions are scored alike. Weakness: memory ids
+count as seen even when their text was not in the prompt.
+
+\section{Results}
+\label{sec:\groupid-results}
+
+Table~\ref{tab:\groupid-main} gives the four versions on the practice set (100 conversations), the
+mean over the three fixed seeds, with 95\% bootstrap confidence intervals over conversations.
+
+\begin{table}[h]
+\centering\scriptsize
+\setlength{\tabcolsep}{3pt}
+\caption{Four versions of group \groupid{} on the practice set (mean of 3 seeds, 95\% CI).}
+\label{tab:\groupid-main}
+\begin{tabular}{lcccccr}
+\toprule
+Version & Score & Accuracy & Citation F1 & Abstain F1 & Memory recall & Tokens/turn \\
+\midrule
+M0+A0 & 62.00 [54.81, 69.33] & 0.65 [0.57, 0.74] & 0.52 [0.41, 0.62] & 0.61 [0.46, 0.74] & 0.32 [0.19, 0.44] & 1695 \\
+M1+A0 & 65.14 [57.48, 73.53] & 0.66 [0.57, 0.76] & 0.62 [0.53, 0.73] & 0.61 [0.46, 0.75] & 0.35 [0.21, 0.51] & 1427 \\
+M0+A1 & 61.66 [56.24, 66.74] & 0.57 [0.47, 0.65] & 0.49 [0.39, 0.60] & 1.00 [1.00, 1.00] & 0.13 [0.06, 0.22] & 1614 \\
+M1+A1 & 79.35 [73.37, 85.51] & 0.73 [0.64, 0.81] & 0.80 [0.71, 0.88] & 1.00 [1.00, 1.00] & 0.53 [0.37, 0.68] & 1392 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Effects.} Memory effect $+10.55$ [$+4.24$, $+16.69$]; training effect $+7.05$ [$+2.28$, $+11.92$];
+interaction $+14.36$ [$+5.77$, $+22.37$] points. Cell by cell, memory alone adds $+3.1$ (intervals overlap), training
+alone $-0.3$ and both together $+17.4$: the effects reinforce each other rather than add. A plausible reading,
+untested: the fine-tuned model cites confidently, and without memory many citations are documents it was never
+shown (ungrounded rate 0.39 against 0.08); M1's search terms retrieve better documents, so the same habit lands on
+retrieved sections (ungrounded 0.12, citation F1 0.80).
+
+\begin{table}[h]
+\centering\footnotesize
+\caption{Ablation inside M1: cap on the summary size (practice set, M1+A1, seed 13). Only the default was run.}
+\label{tab:\groupid-ablation}
+\begin{tabular}{lccc}
+\toprule
+Setting & Score & Memory recall & Tokens/turn \\
+\midrule
+cap 40 tokens & not run & not run & not run \\
+cap 100 tokens & not run & not run & not run \\
+cap 200 tokens (default) & 79.18 & 0.525 & 1388 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Ablation.} Not run (free GPU quota exhausted). Diagnostic only: of 723 memory writes in the three M1+A1
+dev runs, 36.5\% of summaries exceed 40 tokens, 8.6\% exceed 60 and none exceed 100, so caps of 100 or more would
+never have truncated a summary; only a cap near 40 could change behaviour (dropping the newest bullets). We did
+not measure that effect.
+
+\begin{table}[h]
+\centering\footnotesize
+\caption{Cost of each version (practice set, mean of 3 seeds).}
+\label{tab:\groupid-cost}
+\begin{tabular}{lccc}
+\toprule
+Version & Latency p50 (ms) & Latency p95 (ms) & Training GPU-hours \\
+\midrule
+M0+A0 & 7020 & 17095 & 0 \\
+M1+A0 & 7606 & 21284 & 0 \\
+M0+A1 & 8530 & 16324 & 4.19 \\
+M1+A1 & 9067 & 17715 & 4.19 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Cost.} M1 adds about 2 s per turn (11.9 s against 10.1 s). The harness logs only the answer call, so M1's
+1{,}372 tokens/turn look cheaper than the baseline's 1{,}624; but its summary call (185 of 241 turns, 556-token system
+prompt) adds roughly 500 tokens per turn by our estimate (not logged), about 15\% more in total.
+\paragraph{Secret test.} Only 5 of 12 planned test runs finished (M0+A0 seeds 13 and 42; M1+A0, M0+A1 and M1+A1 at
+seed 13; see DEVIATIONS.md). The secret questions have no public gold answers, so Table~\ref{tab:\groupid-test}
+reports behaviour, not accuracy; correctness is scored by the instructor. Conversations of types T1--T5 (20 each) are
+described in FORMAT.md; type S (271 conversations) is not, so it is listed but not interpreted.
+
+\begin{table}[h]
+\centering\small
+\setlength{\tabcolsep}{5pt}
+\caption{Secret test, behaviour on the final turn of each conversation (percent of conversations). ``Abstains'': the
+answer is ``I am not sure''. ``Cites unseen'': the answer cites a document that was neither retrieved nor in memory.
+T5 should be refused; T1--T4 are meant to be answerable.}
+\label{tab:\groupid-test}
+\begin{tabular}{llccccc}
+\toprule
+ & Type & M0+A0 s13 & M0+A0 s42 & M1+A0 s13 & M0+A1 s13 & M1+A1 s13 \\
+\midrule
+\multicolumn{7}{l}{\emph{Abstains (\%)}} \\
+ & T1 & 0 & 0 & 0 & 0 & 0 \\
+ & T2 & 0 & 0 & 0 & 0 & 0 \\
+ & T3 & 70 & 60 & 45 & 0 & 0 \\
+ & T4 & 75 & 70 & 90 & 0 & 0 \\
+ & T5 & 100 & 100 & 100 & 100 & 100 \\
+ & S (271) & 49 & 48 & 43 & 11 & 11 \\
+\midrule
+\multicolumn{7}{l}{\emph{Cites unseen (\%)}} \\
+ & T1 & 0 & 0 & 0 & 0 & 0 \\
+ & T2 & 10 & 10 & 10 & 0 & 0 \\
+ & T3 & 15 & 20 & 0 & 90 & 15 \\
+ & T4 & 30 & 20 & 0 & 100 & 60 \\
+ & T5 & 0 & 0 & 0 & 0 & 0 \\
+ & S (271) & 5 & 5 & 2 & 44 & 27 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Without memory (M0+A0), the two-turn window loses the earlier fact, so it abstains on 60--70\% of T3 and 70--75\% of
+T4 questions that should be answerable. Summary memory halves the T3 refusals (45\%) but makes T4 worse (90\%): the
+retrieval hint carries no section number, so the section's text is not retrieved, the same pattern as the M1+A0 dev
+failures. M1+A1 answers every T3 and T4 question but cites an unseen document in 60\% of T4 answers, the dev-set
+invented-amendment pattern. M0+A1 is the extreme case: it answers every T3 and T4 question, but cites an unseen document in 90\% of T3 and 100\% of T4 answers, so without memory the fine-tuned model answers confidently while almost never citing documents it was shown.
+
+\section{Analysis}
+\label{sec:\groupid-analysis}
+
+\begin{table}[h]
+\centering\footnotesize
+\caption{Labelled failures per version (codes E1 to E8, from \texttt{ERRORS.csv}, primary code).}
+\label{tab:\groupid-errors}
+\begin{tabular}{lcccccccc}
+\toprule
+Version & E1 & E2 & E3 & E4 & E5 & E6 & E7 & E8 \\
+\midrule
+M0+A0 & 6 & 0 & 3 & 1 & 2 & 2 & 0 & 1 \\
+M1+A0 & 6 & 0 & 0 & 0 & 3 & 2 & 0 & 4 \\
+M0+A1 & 5 & 0 & 4 & 5 & 1 & 0 & 0 & 0 \\
+M1+A1 & 13 & 0 & 0 & 1 & 1 & 0 & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The 60 labelled failures (15 per version, spread over error types, not random) show where each version breaks,
+not how often. Without memory, forgotten or repeated facts dominate: E3 and E4 are 4 of 15 baseline failures and
+9 of 15 for M0+A1, because the two-turn window loses the section named in turn~1 and carries the assistant's own
+invented claims forward as fact. With M1 they are 0 and 1. What remains for M1+A1 is retrieval (13 of 15 are E1):
+on amendment questions (T4) the summary holds the right section, but the hint is an offence name, so the
+section's text never reaches the prompt and the fine-tuned model writes an amendment note instead of refusing.
+The trained versions show no E6 or E8 in the sample; the base model shows both.
+
+{\footnotesize\paragraph{Success trace (interactive run of the same code, M1+A1, seed 13; not in
+\texttt{results/}).} Turn 1: ``My friend Bilal stole Rs.\ 350,000 from my house on 10 September 2026.'' Memory:
+\emph{``Bilal stole Rs.\ 350,000 from the user's house\ldots''}, search \emph{theft}. Turn 2 corrects it (``I handed
+him the Rs.\ 350,000 myself so he could buy a used car for me, and he spent it on himself''); memory becomes
+\emph{``On 10 September 2026 the user handed Bilal Rs.\ 350,000 to buy a used car\ldots Bilal spent the money on
+himself''}, the search line becomes \emph{criminal breach of trust}, and ``stole'' is gone. At the final question
+retrieval returned PPC-406 first; the answer was Section~406, seven years, citing PPC-406: correct.
+
+\paragraph{Failure trace (\texttt{DEV-T4-0079}, turn 5, M1+A1, seed 42).} The user had said they were
+preparing a case note on Section~160 of the Pakistan Penal Code, 1860, and now asks ``Has this section
+been amended?'' Memory read: \emph{``The user is preparing a case note on Section 160\ldots Sections the
+assistant already cited: PPC-160''}. But the search line was \emph{criminal breach of trust}, so
+retrieval returned PPC-405, 406, 405, 407 and 410: the text of PPC-160 was never in the prompt. The
+model answered with an invented note (``Pakistan Penal Code (Amdt.) Act, 1980'') citing PPC-160;
+the gold note is ``Subs.\ by Ord.\ No.\ 86 of 2002''. \texttt{cite\_check} raised no flag, because
+PPC-160 was among the memory ids.}
+
+\section{Limitations and ethics}
+This is a student research prototype, not legal advice; every answer carries the disclaimer. Its worst failure is
+one a lay user cannot detect: a confident, well-formed but invented amendment note that also passes the citation
+check. The corpus holds
+seven Acts and some Sindh High Court judgments, so questions about the Code of Criminal Procedure (e.g.\ filing an
+FIR) must be refused.
+
+Measurement limits: the practice-set ``correct'' rule is a keyword substring match, and one of 80 gold turns was
+credited by accident (\texttt{86} inside \texttt{1860}), equally for all versions. There is one adapter (one training
+seed), and at temperature 0.2 the seeds are nearly deterministic (M1+A1: 79.18, 79.18, 79.70), so the intervals
+reflect sampling of conversations, not training variance. M1's weaknesses: the hint never carries a section number (hurting T4), and the cited list can keep a wrong
+citation (details in MEMORY.md). No fixed value in \texttt{config.yaml} was changed; environment differences are in \texttt{DEVIATIONS.md}.
+
+\section*{Contributions}
+\begin{itemize}[leftmargin=*,nosep]
+\item Abdulmanan: sole member. Built the M1 memory and citation monitor, trained the adapter, ran all runs,
+labelled the 60 errors, built the dashboard and automatic test, and wrote this report.
+\end{itemize}
+
+\appendix
+\section{Appendix}
+Run hashes (identical in all 12 dev and all 5 test manifests): config \texttt{f1c935f708}, prompt \texttt{20043fdea5}, corpus
+\texttt{6e449a2a16}; adapter \texttt{3d8610c656} (six A1 dev runs and the two A1 test runs). Seeds 13, 42, 2026. Environment differences
+(\texttt{transformers} pinned below 5, bf16 weights cast to fp16 for the T4, an ignored \texttt{warmup\_ratio},
+three Colab accounts) are listed in \texttt{DEVIATIONS.md}.
+
+\end{document}
