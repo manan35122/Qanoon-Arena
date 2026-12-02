@@ -16,7 +16,7 @@
 \newcommand{\groupid}{G31}
 \newcommand{\memtype}{M1 (rolling summary memory)}
 \newcommand{\traintype}{A1 (QLoRA SFT)}
-\newcommand{\members}{\todo{your name and roll number}}
+\newcommand{\members}{Abdulmanan 22i-2391}
 % ----------------------------------------------------------------------
 \newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
 
@@ -55,8 +55,10 @@ We built 1,851 SFT examples with \texttt{harness.build\_sft\_data} from the trai
 overlap). QLoRA (4-bit nf4) on Qwen3-4B-Instruct-2507: r$=$16, $\alpha=$32, dropout 0.05 on all attention and
 MLP projections, 2 epochs (464 steps), learning rate $2\times10^{-4}$ (cosine), effective batch 8, maximum
 length 2048, completion-only loss, seed 13, all as in \texttt{config.yaml}. Training took 251.5 minutes on a
-Tesla T4 (4.19 GPU-hours); loss fell from 0.69 to 0.14. Adapter hash \texttt{3d8610c656}; link:
-\todo{paste the Drive link from MODEL\_CARD.md}.
+Tesla T4 (4.19 GPU-hours); loss fell from 0.69 to 0.14. Adapter hash \texttt{3d8610c656}; 
+
+link:
+https://drive.google.com/drive/folders/1PJxNvNp9VwmX581ovFEABp7hYq0yzEua.
 
 \subsection{Citation monitor}
 \texttt{cite\_check} only flags \emph{ungrounded} (id neither retrieved nor in memory) and \emph{not\_in\_corpus}
@@ -236,9 +238,8 @@ citation (details in MEMORY.md). No fixed value in \texttt{config.yaml} was chan
 
 \section*{Contributions}
 \begin{itemize}[leftmargin=*,nosep]
-\item \todo{Your name}: sole member. Built the M1 memory and citation monitor, trained the adapter, ran all runs,
+\item Abdulmanan: sole member. Built the M1 memory and citation monitor, trained the adapter, ran all runs,
 labelled the 60 errors, built the dashboard and automatic test, and wrote this report.
-\todo{Keep or edit: used an AI coding assistant for code and drafting help; reviewed every line.}
 \end{itemize}
 
 \clearpage

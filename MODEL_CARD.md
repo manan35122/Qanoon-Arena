@@ -3,7 +3,7 @@
 ## Adapter
 | Item | Value |
 | --- | --- |
-| Download link (Google Drive, anyone with the link can view) | [FILL: paste the share link of the G31_A1 folder] |
+| Download link (Google Drive, anyone with the link can view) | https://drive.google.com/drive/u/1/folders/1PJxNvNp9VwmX581ovFEABp7hYq0yzEua |
 | Base model | Qwen/Qwen3-4B-Instruct-2507 (from harness/config.yaml) |
 | Method | QLoRA SFT (4-bit nf4, double quantisation), completion-only loss |
 | Adapter hash (run manifest `adapter_hash`) | 3d8610c656 (same on all six A1 runs) |
