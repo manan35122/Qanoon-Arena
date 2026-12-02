@@ -16,7 +16,7 @@
 \newcommand{\groupid}{G31}
 \newcommand{\memtype}{M1 (rolling summary memory)}
 \newcommand{\traintype}{A1 (QLoRA SFT)}
-\newcommand{\members}{Abdulmanan 22i-2391}
+\newcommand{\members}{\todo{your name and roll number}}
 % ----------------------------------------------------------------------
 \newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
 
@@ -56,7 +56,7 @@ overlap). QLoRA (4-bit nf4) on Qwen3-4B-Instruct-2507: r$=$16, $\alpha=$32, drop
 MLP projections, 2 epochs (464 steps), learning rate $2\times10^{-4}$ (cosine), effective batch 8, maximum
 length 2048, completion-only loss, seed 13, all as in \texttt{config.yaml}. Training took 251.5 minutes on a
 Tesla T4 (4.19 GPU-hours); loss fell from 0.69 to 0.14. Adapter hash \texttt{3d8610c656}; link:
-https://drive.google.com/drive/folders/1PJxNvNp9VwmX581ovFEABp7hYq0yzEua.
+\todo{paste the Drive link from MODEL\_CARD.md}.
 
 \subsection{Citation monitor}
 \texttt{cite\_check} only flags \emph{ungrounded} (id neither retrieved nor in memory) and \emph{not\_in\_corpus}
@@ -95,23 +95,27 @@ retrieved sections (ungrounded 0.12, citation F1 0.80).
 
 \begin{table}[h]
 \centering\footnotesize
-\caption{Ablation inside M1: cap on the summary size (practice set, M1+A1, seed 13). Only the default was run.}
+\caption{Ablation inside M1: cap on the summary size (practice set, M1+A1, seed 13; default cap 200).}
 \label{tab:\groupid-ablation}
-\begin{tabular}{lccc}
+\begin{tabular}{lcccc}
 \toprule
-Setting & Score & Memory recall & Tokens/turn \\
+Setting & Score & Memory recall & Tokens/turn & Summary tokens (median / max) \\
 \midrule
-cap 40 tokens & not run & not run & not run \\
-cap 100 tokens & not run & not run & not run \\
-cap 200 tokens (default) & 79.18 & 0.525 & 1388 \\
+cap 40 tokens & 79.90 & 0.550 & 1384 & 30 / 46 \\
+cap 100 tokens & 79.18 & 0.525 & 1393 & 36 / 75 \\
+cap 200 tokens (default) & 79.18 & 0.525 & 1388 & 37 / 84 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\paragraph{Ablation.} Not run (free GPU quota exhausted). Diagnostic only: of 723 memory writes in the three M1+A1
-dev runs, 36.5\% of summaries exceed 40 tokens, 8.6\% exceed 60 and none exceed 100, so caps of 100 or more would
-never have truncated a summary; only a cap near 40 could change behaviour (dropping the newest bullets). We did
-not measure that effect.
+\paragraph{Ablation.} We reran M1+A1 on the practice set (seed 13) with the summary capped at 40 and at 100 tokens
+(default 200). A cap of 100 changed nothing measurable: identical score, accuracy and memory recall, with slightly
+shorter summaries (maximum 75 against 84 tokens). A cap of 40 did bind (median 30, maximum 46 tokens, where 36.5\% of
+default summaries were longer than 40) but did not hurt: score 79.90 against 79.18, accuracy 0.74 against 0.73 and
+memory recall 0.550 against 0.525, that is one more turn in each. This is inside the seed-to-seed range of the default
+(79.18--79.70), so we read it as no effect, not as an improvement. A plausible reason, untested: the key fact in T3 and T4
+comes in turn~1 and the cap drops the newest bullets first, so it removes details the questions do not need. Only one
+seed and 100 conversations were run, and since summaries never exceed 84 tokens, caps above 200 would not differ.
 
 \begin{table}[h]
 \centering\footnotesize
@@ -232,10 +236,12 @@ citation (details in MEMORY.md). No fixed value in \texttt{config.yaml} was chan
 
 \section*{Contributions}
 \begin{itemize}[leftmargin=*,nosep]
-\item Abdulmanan: sole member. Built the M1 memory and citation monitor, trained the adapter, ran all runs,
+\item \todo{Your name}: sole member. Built the M1 memory and citation monitor, trained the adapter, ran all runs,
 labelled the 60 errors, built the dashboard and automatic test, and wrote this report.
+\todo{Keep or edit: used an AI coding assistant for code and drafting help; reviewed every line.}
 \end{itemize}
 
+\clearpage
 \appendix
 \section{Appendix}
 Run hashes (identical in all 12 dev and all 5 test manifests): config \texttt{f1c935f708}, prompt \texttt{20043fdea5}, corpus
